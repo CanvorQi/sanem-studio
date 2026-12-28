@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sanem Studio</title>
+<meta name="description" content="Oyun videoları için tarayıcıda çalışan video düzenleyici.">
+<meta name="theme-color" content="#15181b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body inert>
+<svg hidden>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-start" viewBox="0 0 24 24"><path d="M6 5v14M19 5.5v13L9.500 12z"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-4"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4M20 9H10a5 5 0 0 0 0 10h4"/></symbol>
+  <symbol id="i-cut" viewBox="0 0 24 24"><path d="M12 3v18M8 7H4v10h4M16 7h4v10h-4"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM5 15H4V4h11v1"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M3 5v14M21 5v14M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3"/></symbol>
+</svg>
+
+<header class="top">
+  <img src="icons/icon.svg" alt="" width="26" height="26">
+  <h1>Sanem Studio</h1>
+  <input id="projectName" class="name" aria-label="Proje adı" maxlength="60" spellcheck="false">
+  <span id="saveState" class="save" role="status"></span>
+  <span class="grow"></span>
+  <label class="aspect">Kadraj
+    <select id="aspect">
+      <option value="16:9">16:9 YouTube</option>
+      <option value="9:16">9:16 Shorts</option>
+      <option value="1:1">1:1 Kare</option>
+      <option value="4:5">4:5 Akış</option>
+      <option value="21:9">21:9 Sinema</option>
+    </select>
+  </label>
+  <button id="projectsBtn">Projelerim</button>
+  <button id="saveBtn" title="Kaydet (Ctrl+S)">Kaydet</button>
+  <button id="exportBtn" class="primary">Dışa aktar</button>
+</header>
+
+<main class="work">
+  <section class="panel library" aria-label="Kütüphane">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="media" aria-selected="true">Medya</button>
+      <button role="tab" data-tab="text" aria-selected="false">Yazı</button>
+      <button role="tab" data-tab="trans" aria-selected="false">Geçiş</button>
+    </div>
+    <div class="tab" data-pane="media">
+      <button id="importBtn" class="import">Dosya ekle</button>
+      <input id="fileInput" type="file" multiple hidden accept="video/*,audio/*,image/*,.mkv">
+      <div id="mediaList" class="media-list"></div>
+    </div>
+    <div class="tab" data-pane="text" hidden>
+      <p class="hint">Eklenen yazı oynatma çizgisinin olduğu yere gelir.</p>
+      <div id="textList" class="text-list"></div>
+    </div>
+    <div class="tab" data-pane="trans" hidden>
+      <p class="hint" id="transHint"></p>
+      <div id="transList" class="trans-list"></div>
+      <button id="transAll">Tüm kesimlere uygula</button>
+    </div>
+  </section>
+
+  <section class="stage" aria-label="Önizleme">
+    <div id="viewport" class="viewport">
+      <canvas id="screen" width="1280" height="720"></canvas>
+      <div id="guideX" class="guide gx" hidden></div>
+      <div id="guideY" class="guide gy" hidden></div>
+      <div id="box" class="box" hidden>
+        <i data-h="scale" class="nw"></i><i data-h="scale" class="ne"></i>
+        <i data-h="scale" class="sw"></i><i data-h="scale" class="se"></i>
+        <i data-h="rotate" class="rotate"></i>
+      </div>
+    </div>
+  </section>
+
+  <aside id="inspector" class="panel inspector" aria-label="Özellikler"></aside>
+</main>
+
+<section class="timeline" aria-label="Zaman çizelgesi">
+  <div class="tools">
+    <button data-act="undo" title="Geri al (Ctrl+Z)" aria-label="Geri al"><svg><use href="#i-undo"/></svg></button>
+    <button data-act="redo" title="Yinele (Ctrl+Y)" aria-label="Yinele"><svg><use href="#i-redo"/></svg></button>
+    <span class="sep"></span>
+    <button data-act="split" title="Oynatma çizgisinden böl (S)"><svg><use href="#i-cut"/></svg><span>Böl</span></button>
+    <button data-act="copy" title="Çoğalt (Ctrl+D)"><svg><use href="#i-copy"/></svg><span>Çoğalt</span></button>
+    <button data-act="delete" title="Sil (Delete)"><svg><use href="#i-trash"/></svg><span>Sil</span></button>
+    <span class="grow"></span>
+    <button data-act="start" title="Başa dön (Home)" aria-label="Başa dön"><svg><use href="#i-start"/></svg></button>
+    <button data-act="play" class="play" title="Oynat / duraklat (Boşluk)" aria-label="Oynat"><svg><use id="playIcon" href="#i-play"/></svg></button>
+    <output id="clock" class="clock">00:00.00 / 00:00.00</output>
+    <span class="grow"></span>
+    <button data-act="fit" title="Tümünü sığdır" aria-label="Tümünü sığdır"><svg><use href="#i-fit"/></svg></button>
+    <input id="zoom" type="range" min="0" max="100" aria-label="Zaman çizelgesi yakınlığı">
+  </div>
+  <div id="tl" class="tl" tabindex="-1">
+    <div id="tlContent" class="tl-content">
+      <div class="row ruler"><div class="head"></div><div id="rulerLane" class="lane"><canvas id="ruler"></canvas></div></div>
+      <div id="rows"></div>
+      <div id="playhead" class="playhead"></div>
+      <div id="marker" class="marker" hidden></div>
+    </div>
+  </div>
+</section>
+
+<div id="loading" class="loading">Proje açılıyor</div>
+<div id="dropHint" class="drop-hint" hidden>Dosyaları bırak</div>
+<div id="toasts" class="toasts" role="status"></div>
+
+<dialog id="projectsDialog" class="wide" aria-labelledby="projectsTitle">
+  <div class="dialog-head"><h2 id="projectsTitle">Projelerim</h2><button id="newBtn" class="primary">Yeni proje</button></div>
+  <div id="projectList" class="project-list"></div>
+  <p class="hint">Projeler bu tarayıcıda saklanır. Yedeklemek ya da başka bilgisayarda devam etmek için dosyaya kaydet; videolar da dosyanın içine girer.</p>
+  <div class="actions">
+    <button id="openFileBtn">Dosyadan aç</button>
+    <button id="saveFileBtn">Bu projeyi dosyaya kaydet</button>
+    <span class="grow"></span>
+    <button id="projectsClose">Kapat</button>
+  </div>
+  <input id="projectInput" type="file" accept=".sanem" hidden>
+</dialog>
+
+<dialog id="exportDialog">
+  <form method="dialog" id="exportForm">
+    <h2>Dışa aktar</h2>
+    <label>Çözünürlük
+      <select name="short"><option value="720">720p</option><option value="1080" selected>1080p</option><option value="1440">1440p</option></select>
+    </label>
+    <label>Kare hızı
+      <select name="fps"><option value="30">30 fps</option><option value="60" selected>60 fps</option></select>
+    </label>
+    <label>Kalite
+      <select name="quality"><option value="0.6">Küçük dosya</option><option value="1" selected>Yüksek</option><option value="1.6">En yüksek</option></select>
+    </label>
+    <p class="hint" id="exportInfo"></p>
+    <div class="actions"><button value="cancel" formnovalidate>Vazgeç</button><button id="exportGo" value="go" class="primary">Başlat</button></div>
+  </form>
+</dialog>
+
+<div id="progress" class="progress" hidden>
+  <strong id="progressText">Kaydediliyor</strong>
+  <progress id="progressBar" max="1" value="0"></progress>
+  <span>Bu sekmeyi açık ve önde tut. Başka sekmeye geçersen kayıt bekler.</span>
+  <button id="progressCancel">İptal et</button>
+</div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
