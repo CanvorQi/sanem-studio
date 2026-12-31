@@ -2,7 +2,7 @@
 import {
   S, media, on, emit, blankProject, makeMain, makeOverlay, makeText, makeAudio, allItems, duration, findClip,
   select, touch, commit, resetHistory, timeTravel, canUndo, canRedo, dropOrphans, settleLane,
-  splitAt, removeSelected, duplicateSelected, addOverlay, allClips, activeAnim, upgrade,
+  splitAt, removeSelected, duplicateSelected, addOverlay, allClips, activeAnim, upgrade, replacePicture,
 } from './state.js';
 import * as db from './db.js';
 import { importFiles, removeMedia, hydrate, adoptMedia, resumeAnalysis, analysisDone, pendingStores } from './media.js';
@@ -12,6 +12,7 @@ import { renderTimeline, timeAt, insertIndex, showMarker, setZoom, fitZoom } fro
 import { fitStage } from './stage.js';
 import { renderInspector, toggleKey } from './inspector.js';
 import { removeKey } from './keys.js';
+import { fontsReady } from './fonts.js';
 import { followsMusic } from './beat.js';
 import { packProject, unpackProject } from './projectfile.js';
 import { exportVideo, exportFrames, pickFormat } from './export.js';
@@ -127,10 +128,45 @@ const warnUnsaved = (unsaved) => unsaved.then((names) => {
 $('importBtn').onclick = () => $('fileInput').click();
 $('fileInput').onchange = (e) => { handleFiles([...e.target.files]); e.target.value = ''; };
 
+/* ---------- replacing the picture of a layer ---------- */
+
+let pictureTarget = null;
+function usePicture(m) {
+  $('pictureDialog').close();
+  const c = findClip(S.sel);
+  if (!c || c.id !== pictureTarget) return;
+  replacePicture(c, m, engine.frameSize(1080));
+  commit();
+  select(S.sel.kind, c.id); // the panel depends on the type
+}
+on('pick-picture', (c) => {
+  pictureTarget = c.id;
+  const images = [...media.values()].filter((m) => m.kind === 'image');
+  $('pictureList').replaceChildren(...images.map((m) => {
+    const b = Object.assign(document.createElement('button'), { title: m.name, onclick: () => usePicture(m) });
+    const pic = Object.assign(document.createElement('img'), { src: m.url, alt: '' });
+    b.append(pic, Object.assign(document.createElement('span'), { textContent: m.name }));
+    b.disabled = m.id === c.mediaId;
+    return b;
+  }));
+  $('pictureHint').hidden = images.length > 0;
+  $('pictureDialog').showModal();
+});
+$('pictureFile').onclick = () => $('pictureInput').click();
+$('pictureClose').onclick = () => $('pictureDialog').close();
+$('pictureInput').onchange = async (e) => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  const [m] = await handleFiles(files);
+  if (m?.kind === 'image') usePicture(m);
+};
+
 const TEXTS = [
   ['Başlık', { text: 'BAŞLIK', font: 'Impact', size: 170, bold: false, stroke: 10, animIn: 'zoom' }],
   ['Altyazı', { text: 'Altyazı', size: 60, y: 0.88, box: true, shadow: false }],
   ['Vurgu', { text: 'EFSANE!', font: 'Arial Black', size: 130, color: '#ffd23f', stroke: 14, rot: -6, animIn: 'pop', loop: 'pulse' }],
+  ['Piksel', { text: 'PİKSEL YAZI', font: 'Press Start 2P', size: 80, bold: false, color: '#3bceac', stroke: 0, animIn: 'type', animInDur: 1 }],
+  ['Çizgi roman', { text: 'BAM!', font: 'Bangers', size: 190, bold: false, color: '#ffd23f', stroke: 10, rot: -8, animIn: 'pop' }],
   ['Daktilo', { text: 'Bir zamanlar...', font: 'Courier New', size: 80, animIn: 'type', animInDur: 1.5, out: 4 }],
   ['Harf harf', { text: 'HARF HARF', font: 'Arial Black', size: 130, bold: false, split: 'letter', animIn: 'pop', animInDur: 1.2, animOut: 'up', animOutDur: 0.8, out: 4 }],
   ['Dalga', { text: 'DALGALI YAZI', size: 120, color: '#7fd4ff', split: 'letter', animIn: 'fade', animInDur: 1, loop: 'float', out: 4 }],
@@ -574,6 +610,7 @@ $('exportForm').onsubmit = async (e) => {
         $('progressText').textContent = `Kaydediliyor %${Math.floor(p * 100)}`;
       },
     };
+    await fontsReady;
     if (allClips().some((c) => followsMusic(c) || c.motion === 'beat')) {
       $('progressText').textContent = 'Müzik çözümleniyor';
       await analysisDone();

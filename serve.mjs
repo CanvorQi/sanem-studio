@@ -10,7 +10,7 @@ const URL_ = `http://localhost:${PORT}/`;
 const ROOT = import.meta.dirname;
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
-  '.png': 'image/png', '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 };
 const openBrowser = () => { if (!process.argv.includes('--no-open')) exec(`start "" "${URL_}"`); };
 

@@ -7,6 +7,7 @@ const RED = '#e62117';
 const BLUE = '#4d9de0';
 const GREEN = '#3bceac';
 const IMPACT = { font: 'Impact', bold: false };
+const PIXEL = { font: 'Press Start 2P', bold: false };
 const HEAVY = { font: 'Arial Black', bold: false };
 
 /**
@@ -184,6 +185,23 @@ export const TEMPLATES = [
       [makeShape, W / 2, H / 2, 0.3, { shape: 'line', sw: 750, sh: 32, color: GREEN, animInDur: 1.8 }],
       [makeText, W / 2, H / 2 + 90, 0.3, { text: '%{n}', ...HEAVY, size: 54, counter: true, countTo: 100, countDur: 1.8 }],
       [makeText, W / 2, H / 2 - 90, 0, { text: 'YÜKLENİYOR...', ...HEAVY, size: 54, split: 'letter', animIn: 'fade', animInDur: 0.8, loop: 'float' }],
+    ],
+  })],
+  ['Game over', (W, H) => ({
+    dur: 4.5,
+    clear: false,
+    layers: [
+      [makeText, W / 2, H * 0.42, 0, { text: 'GAME OVER', ...PIXEL, size: 104, color: '#ff4d6d', split: 'letter', animIn: 'down', animInDur: 1.4 }],
+      [makeText, W / 2, H * 0.58, 1.6, { text: 'SKOR {n}', ...PIXEL, size: 48, counter: true, countTo: 9850, countDur: 1.2 }],
+      [makeText, W / 2, H * 0.72, 2.2, { text: 'DEVAM ETMEK İÇİN BİR TUŞA BAS', font: 'VT323', bold: false, size: 58, color: GREEN, animIn: 'none', react: 'flash', reactTo: 'tempo', bpm: 90 }],
+    ],
+  })],
+  ['Piksel başlangıç', (W, H) => ({
+    dur: 4,
+    layers: [
+      [makeShape, W / 2, H / 2, 0, { sw: 860, sh: 300, color: '#1b1f3b', stroke: 14, strokeColor: '#ffffff', animIn: 'pop' }],
+      [makeText, W / 2, H / 2 - 50, 0.4, { text: '1. OYUNCU', ...PIXEL, size: 66, color: '#ffd23f', shadow: false, animIn: 'type', animInDur: 0.8 }],
+      [makeText, W / 2, H / 2 + 60, 1.2, { text: '> HAZIR MISIN? <', font: 'Pixelify Sans', bold: false, size: 74, shadow: false, animIn: 'fade', loop: 'pulse' }],
     ],
   })],
   ['Sosyal medya', (W, H) => ({

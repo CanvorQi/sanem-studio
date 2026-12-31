@@ -90,6 +90,7 @@ function renderAnimList() {
 on('dirty', renderAnimList);
 on('mode', renderAnimList);
 on('media', renderAnimList);
+on('fonts', renderAnimList);
 
 const addBlank = () => addAnim(blankAnim('Animasyon'));
 $('animNew').onclick = addBlank;
@@ -101,6 +102,7 @@ $('templateList').append(...TEMPLATES.map(([name]) => {
   const paint = (t) => engine.drawAnim(g, anim, c.width, c.height, t);
   let raf = 0;
   paint(at);
+  on('fonts', () => paint(at));
   b.append(c, name);
   b.onpointerenter = () => {
     const t0 = performance.now();

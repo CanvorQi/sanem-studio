@@ -1,10 +1,12 @@
 // Property panel for whatever is selected.
 import {
-  S, media, on, findClip, touch, commit, settleLane, detachAudio, clipLen, isStill, activeAnim, findAnim, fitAnimClips,
+  S, media, on, emit, canHoldPicture, findClip, touch, commit, settleLane, detachAudio, clipLen, isStill, activeAnim, findAnim, fitAnimClips,
 } from './state.js';
 import { TRANSITIONS, ANIMS, LOOPS, REACTS } from './effects.js';
 import { SHAPES } from './shapes.js';
 import { EFFECTS, PALETTES } from './particles.js';
+import { FONT_GROUPS, isBundled } from './fonts.js';
+import { cornerColour } from './picture.js';
 import { openAnim } from './anim.js';
 import { seek } from './engine.js';
 import {
@@ -34,9 +36,6 @@ const flag = (label, key) => ({ label, key, type: 'checkbox' });
 const colour = (label, key) => ({ label, key, type: 'color' });
 const names = (table) => Object.entries(table).map(([k, v]) => [k, v.name]);
 
-const FONTS = ['Segoe UI', 'Impact', 'Arial Black', 'Trebuchet MS', 'Georgia', 'Courier New', 'Comic Sans MS', 'Bahnschrift']
-  .map((f) => [f, f]);
-
 const SOUND = [
   range('Ses düzeyi', 'volume', 0, 2, 0.01, fmt.pct), flag('Sessiz', 'muted'),
   range('Yavaş giriş', 'fadeIn', 0, 5, 0.1, fmt.sec), range('Yavaş çıkış', 'fadeOut', 0, 5, 0.1, fmt.sec),
@@ -46,6 +45,7 @@ const SPEED = [range('Hız', 'speed', 0.25, 4, 0.05, fmt.x)];
 const COLOUR = [
   range('Parlaklık', 'bright', 0.3, 2, 0.01, fmt.pct), range('Kontrast', 'contrast', 0.3, 2, 0.01, fmt.pct),
   range('Doygunluk', 'sat', 0, 2.5, 0.01, fmt.pct),
+  range('Ton', 'hue', -180, 180, 1, fmt.deg), range('Bulanıklık', 'blur', 0, 100, 1),
 ];
 const CROP = [
   range('Sol', 'cropL', 0, 0.48, 0.01, fmt.pct), range('Sağ', 'cropR', 0, 0.48, 0.01, fmt.pct),
@@ -75,7 +75,8 @@ const animation = (type) => [
 ];
 const TEXT = [
   { key: 'text', type: 'textarea', label: 'Yazı' },
-  pick('Yazı tipi', 'font', FONTS), range('Punto', 'size', 20, 300, 1),
+  { label: 'Yazı tipi', key: 'font', type: 'select', groups: FONT_GROUPS, after: (c) => { if (isBundled(c.font)) c.bold = false; renderInspector(); } },
+  range('Punto', 'size', 20, 300, 1),
   colour('Renk', 'color'), flag('Kalın', 'bold'), flag('İtalik', 'italic'),
   pick('Hizalama', 'align', [['left', 'Sola'], ['center', 'Ortaya'], ['right', 'Sağa']]),
   range('Kontur', 'stroke', 0, 30, 1), colour('Kontur rengi', 'strokeColor'),
@@ -98,6 +99,17 @@ let live = []; // updates for controls whose value depends on the playhead
 /** Reads and writes one pose value at the playhead. */
 const posed = (c, key) => Object.defineProperty({}, key, { get: () => poseNow(c)[key], set: (v) => setPose(c, { [key]: v }) });
 
+const pictureFields = (c) => [
+  {
+    ...flag('Arka planı sil', 'cutout'),
+    after: () => { if (c.cutout) c.cutColor = cornerColour(c) ?? c.cutColor; renderInspector(); },
+  },
+  ...(c.cutout ? [
+    colour('Silinen renk', 'cutColor'), range('Hassasiyet', 'cutRange', 0, 0.6, 0.01, fmt.pct), flag('İç kısımları da sil', 'cutAll'),
+  ] : []),
+  range('Kontur', 'stroke', 0, 15, 0.5, (v) => `%${v}`), colour('Kontur rengi', 'strokeColor'), flag('Gölge', 'shadow'),
+  flag('Keskin pikseller', 'pixel'),
+];
 const reaction = (c) => {
   const fields = [{ ...pick('Tepki', 'react', names(REACTS)), after: () => renderInspector() }];
   if (c.react === 'none' && c.shape !== 'bars') return fields;
@@ -129,7 +141,11 @@ function control(target, d, after) {
   const label = h('label', { className: 'field' });
   let input;
   if (type === 'select') {
-    input = h('select', {}, ...d.options.map(([value, text]) => h('option', { value, textContent: text })));
+    input = d.groups
+      ? h('select', {}, ...d.groups.map(([label, list]) => h('optgroup', { label },
+        ...list.map((f) => h('option', { value: f, textContent: f, style: `font-family: "${f}"` })))))
+      : h('select', {}, ...d.options.map(([value, text]) => h('option', { value, textContent: text })));
+    if (d.groups) input.style.fontFamily = `"${target[key]}"`;
   } else if (type === 'textarea') input = h('textarea', { ariaLabel: d.label });
   else input = h('input', { type });
   if (type === 'range') Object.assign(input, { min: d.min, max: d.max, step: d.step });
@@ -278,6 +294,12 @@ export function renderInspector() {
     if (c.type === 'anim') {
       parts.push(h('button', { className: 'edit-anim', textContent: 'Animasyonu düzenle', onclick: () => openAnim(c.animId) }));
     }
+    if (kind !== 'audio' && canHoldPicture(c)) {
+      parts.push(h('button', {
+        className: 'edit-anim', textContent: c.type === 'image' ? 'Resmi değiştir' : 'Yerine resim koy', onclick: () => emit('pick-picture', c),
+      }));
+    }
+    if (c.type === 'image' && kind === 'overlay') parts.push(group('Resim', c, pictureFields(c)));
     if (isStill(c)) parts.push(group('Zaman', c, [lengthField(c, settle)]));
     else parts.push(group('Zaman', c, SPEED, settle));
     if (m && !isStill(c)) {

@@ -30,7 +30,11 @@ export const findAnim = (id) => S.project.anims.find((a) => a.id === id);
 export const activeAnim = () => (S.animId ? findAnim(S.animId) : undefined);
 
 const AUDIO_DEFAULTS = { volume: 1, muted: false, fadeIn: 0, fadeOut: 0, bass: 0, treble: 0 };
-const PICTURE_DEFAULTS = { bright: 1, contrast: 1, sat: 1, cropL: 0, cropR: 0, cropT: 0, cropB: 0, flip: false };
+const PICTURE_DEFAULTS = { bright: 1, contrast: 1, sat: 1, cropL: 0, cropR: 0, cropT: 0, cropB: 0, flip: false, hue: 0, blur: 0 };
+/** Image layers only; see picture.js. Outline width is a percentage of the short side. */
+const IMAGE_DEFAULTS = {
+  cutout: false, cutColor: '#ffffff', cutRange: 0.12, cutAll: false, stroke: 0, strokeColor: '#ffffff', shadow: false, pixel: false,
+};
 const OVERLAY_DEFAULTS = {
   lane: 0, x: 0.5, y: 0.5, scale: 1, rot: 0, opacity: 1,
   animIn: 'fade', animOut: 'fade', animInDur: 0.4, animOutDur: 0.4, loop: 'none',
@@ -45,7 +49,7 @@ export const makeMain = (m) => ({
 });
 export const makeOverlay = (m, start) => ({
   id: uid(), type: m.kind, mediaId: m.id, start, ...srcRange(m), ...AUDIO_DEFAULTS, ...PICTURE_DEFAULTS,
-  ...OVERLAY_DEFAULTS, radius: 0,
+  ...OVERLAY_DEFAULTS, radius: 0, ...(m.kind === 'image' && IMAGE_DEFAULTS),
 });
 const TEXT_DEFAULTS = { split: 'none', counter: false, countFrom: 0, countTo: 10, countDur: 2 };
 export const makeText = (start, preset = {}) => ({
@@ -189,6 +193,8 @@ export function upgrade(project) {
   for (const c of allClips(project)) {
     if (c.type === 'text') for (const [k, v] of Object.entries(TEXT_DEFAULTS)) c[k] ??= v;
     if ('x' in c) for (const k of ['react', 'reactPower', 'reactTo', 'bpm']) c[k] ??= OVERLAY_DEFAULTS[k];
+    if ('bright' in c) for (const k of ['hue', 'blur']) c[k] ??= 0;
+    if ('x' in c && c.type === 'image') for (const [k, v] of Object.entries(IMAGE_DEFAULTS)) c[k] ??= v;
   }
 }
 
@@ -206,6 +212,37 @@ export function addOverlay(c) {
   settleLane('overlay', c);
   select('overlay', c.id);
   commit();
+}
+
+/** Shapes that a picture can take the place of. */
+export const canHoldPicture = (c) => c.type === 'image' || ['rect', 'ellipse', 'star'].includes(c.shape);
+
+/** Show another picture in a layer. Place, movement and timing stay; `frame` is the frame size in 1080 units. */
+export function replacePicture(c, m, [W, H]) {
+  if (c.type === 'image') {
+    Object.assign(c, { mediaId: m.id, cropL: 0, cropR: 0, cropT: 0, cropB: 0 });
+    if ('cutout' in c) c.cutout = false; // the colour belonged to the old picture
+    return;
+  }
+  const old = { ...c };
+  const next = makeOverlay(m, c.start);
+  for (const k of Object.keys(next)) if (k in OVERLAY_DEFAULTS || ['id', 'in', 'out', 'shadow', 'strokeColor'].includes(k)) next[k] = old[k];
+  if (old.stroke) next.stroke = Math.min(15, Math.round((old.stroke / Math.min(old.sw, old.sh)) * 200) / 2);
+  if (next.animIn === 'draw') next.animIn = 'pop';
+  if (next.animOut === 'draw') next.animOut = 'fade';
+  if (old.shape !== 'star') { // fill the outline of the shape
+    const spare = 1 - (old.sw / old.sh) / (m.w / m.h);
+    if (spare > 0) next.cropL = next.cropR = Math.min(0.48, spare / 2);
+    else next.cropT = next.cropB = Math.min(0.48, (1 - (m.w / m.h) / (old.sw / old.sh)) / 2);
+    next.radius = old.shape === 'ellipse' ? 50 : old.corner;
+  }
+  // Pictures are half the frame at scale 1; see drawOverlay.
+  const unit = Math.min((W * 0.5) / m.w, (H * 0.5) / m.h);
+  const fit = Math.min(old.sw / (m.w * (1 - next.cropL * 2) * unit), old.sh / (m.h * (1 - next.cropT * 2) * unit));
+  next.scale *= fit;
+  if (old.keys) next.keys = old.keys.map(({ color, ...k }) => ({ ...k, scale: k.scale * fit }));
+  for (const k of Object.keys(c)) delete c[k];
+  Object.assign(c, next);
 }
 
 /** After an animation went from `old` seconds to its present length: untrimmed clips follow, others are cut. */

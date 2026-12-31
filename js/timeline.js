@@ -100,7 +100,7 @@ function clipNode({ clip: c, start, end, kind }) {
   n.el.style.width = `${width}px`;
   const label = labelOf(c);
   cap.textContent = c.speed !== 1 ? `${label} · ${c.speed}x` : label;
-  const sig = [c.in, c.out, width, c.volume, c.muted, c.fadeIn, c.fadeOut, mediaVersion].join();
+  const sig = [c.mediaId, c.in, c.out, width, c.volume, c.muted, c.fadeIn, c.fadeOut, mediaVersion].join();
   if (n.sig !== sig) {
     n.sig = sig;
     paintClip(canvas, c, width, kind === 'main' ? 66 : 38);

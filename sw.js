@@ -1,9 +1,15 @@
 // Network first, cache as the offline fallback: a push to GitHub Pages shows up on the next load.
 const PREFIX = 'sanem-studio-';
-const CACHE = `${PREFIX}v7`;
+const CACHE = `${PREFIX}v8`;
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
-  ...['anim', 'app', 'beat', 'db', 'effects', 'engine', 'export', 'inspector', 'keys', 'media', 'mp4', 'particles', 'projectfile', 'render', 'shapes', 'stage', 'state', 'templates', 'timeline', 'zip'].map((f) => `js/${f}.js`),
+  ...['anim', 'app', 'beat', 'db', 'effects', 'engine', 'export', 'fonts', 'inspector', 'keys', 'media', 'mp4', 'particles', 'picture', 'projectfile', 'render', 'shapes', 'stage', 'state', 'templates', 'timeline', 'zip'].map((f) => `js/${f}.js`),
+  ...[
+    'anton', 'audiowide', 'baloo2', 'bangers', 'bebasneue', 'bitcountgriddouble', 'bitcountsingle', 'blackopsone', 'bungee',
+    'bungeeshade', 'caveatbrush', 'chakrapetch', 'exo2', 'handjet', 'jacquard12', 'jersey10', 'jersey25', 'kanit',
+    'lobster', 'luckiestguy', 'micro5', 'montserrat', 'nosifer', 'oswald', 'pacifico', 'pixelifysans', 'poppins',
+    'pressstart2p', 'rubikglitch', 'rubikwetpaint', 'russoone', 'sigmarone', 'tiny5', 'vt323',
+  ].map((f) => `fonts/${f}.woff2`),
 ];
 
 self.addEventListener('install', (e) => {

@@ -3,6 +3,7 @@ import { S, media, emit, on, clamp, layout, allItems, duration, clipLen, activeA
 import { TRANSITIONS, overlayState, pieceState, REACTS } from './effects.js';
 import { drawShape } from './shapes.js';
 import { beatAt, barLevels, projectTime, followsMusic } from './beat.js';
+import { isStyled, styledPicture } from './picture.js';
 import { drawParticles, BOX } from './particles.js';
 import { hasKeys, poseAt } from './keys.js';
 
@@ -194,6 +195,7 @@ function tick(now) {
 requestAnimationFrame(tick);
 on('change', invalidate);
 on('media', invalidate);
+on('fonts', invalidate);
 
 /** What is heard: while an animation that follows the music is open, the music it will have in the video. */
 function playedItems() {
@@ -257,9 +259,24 @@ function cropped(c, { src, w, h }) {
   const sy = c.cropT * h;
   return { src, sx, sy, sw: Math.max(1, w - sx - c.cropR * w), sh: Math.max(1, h - sy - c.cropB * h) };
 }
-const colourFilter = (c) =>
-  c.bright === 1 && c.contrast === 1 && c.sat === 1
-    ? 'none' : `brightness(${c.bright}) contrast(${c.contrast}) saturate(${c.sat})`;
+/** `side` is the short side of the picture on the canvas, so that blur looks the same at every size. */
+const colourFilter = (c, side) => [
+  c.bright !== 1 && `brightness(${c.bright})`, c.contrast !== 1 && `contrast(${c.contrast})`, c.sat !== 1 && `saturate(${c.sat})`,
+  c.hue && `hue-rotate(${c.hue}deg)`, c.blur && `blur(${(side * c.blur) / 1000}px)`,
+].filter(Boolean).join(' ') || 'none';
+
+function drawStyled(ctx, c, crop, w, h) {
+  const { canvas: pic, pad } = styledPicture(c, crop, (side) => colourFilter(c, side));
+  const kx = w / (pic.width - pad * 2);
+  const ky = h / (pic.height - pad * 2);
+  if (c.shadow) {
+    const side = Math.min(w, h);
+    ctx.shadowColor = 'rgba(0,0,0,.6)';
+    ctx.shadowBlur = side * 0.08;
+    ctx.shadowOffsetY = side * 0.03;
+  }
+  ctx.drawImage(pic, -w / 2 - pad * kx, -h / 2 - pad * ky, pic.width * kx, pic.height * ky);
+}
 
 function drawMain(g, W, H, { clip: c, start }, t) {
   g.fillStyle = S.project.bg;
@@ -286,7 +303,7 @@ function drawMain(g, W, H, { clip: c, start }, t) {
   if (c.motion === 'out') k *= 1.2 - 0.2 * p;
   if (c.motion === 'beat') k *= 1 + 0.1 * beatAt({ reactTo: 'music' }, t);
   g.save();
-  g.filter = colourFilter(c);
+  g.filter = colourFilter(c, Math.min(W, H));
   g.translate(W / 2 + c.panX * W, H / 2 + c.panY * H);
   if (c.flip) g.scale(-1, 1);
   g.drawImage(src, sx, sy, sw, sh, (-sw * k) / 2, (-sh * k) / 2, sw * k, sh * k);
@@ -470,12 +487,19 @@ function drawOverlay(ctx, clip, W, H, t, track, now) {
   else if (c.type === 'shape') drawShape(ctx, c, w, h, unit * c.scale, s.draw, c.shape === 'bars' ? barLevels(c, now) : undefined);
   else if (c.type === 'anim') ctx.drawImage(animFrame(c, w, h, t - start, now), -w / 2, -h / 2, w, h);
   else {
+    ctx.imageSmoothingEnabled = !c.pixel;
+    if (isStyled(c)) {
+      if (c.flip) ctx.scale(-1, 1);
+      drawStyled(ctx, c, { ...pic, src: source.src }, w, h);
+      ctx.restore();
+      return;
+    }
     if (c.radius) {
       ctx.beginPath();
       ctx.roundRect(-w / 2, -h / 2, w, h, (Math.min(w, h) * c.radius) / 100);
       ctx.clip();
     }
-    ctx.filter = colourFilter(c);
+    ctx.filter = colourFilter(c, Math.min(w, h));
     if (c.flip) ctx.scale(-1, 1);
     ctx.drawImage(source.src, pic.sx, pic.sy, pic.sw, pic.sh, -w / 2, -h / 2, w, h);
   }

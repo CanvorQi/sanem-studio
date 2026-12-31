@@ -7,6 +7,8 @@ Oyun videoları için tarayıcıda çalışan video düzenleyici. Kurulum ve der
 - Kırpma, bölme, sıralama, hız, kadraj kırpma, renk ayarı
 - Yazı, görsel ve video katmanları; giriş, çıkış ve sürekli animasyonlar
 - Animasyon modu: yazı, şekil ve görsellerle saydam animasyon, hazır şablonlar, videoya tek klip olarak ekleme, saydam PNG dizisi ya da MP4 çıktısı
+- 34 gömülü yazı tipi (11'i piksel); lisansları `fonts/LICENSE.txt` içinde
+- Resim katmanları: hareketi koruyarak resim değiştirme, arka plan silme, kontur, gölge
 - Müziğe tepki: katmanlar, ses çubukları ve kamera müziğin vuruşlarını izler
 - Harf harf ya da kelime kelime yazı animasyonu, konfeti ve kıvılcım efektleri
 - Hareket noktaları (anahtar kareler): katmanların konum, boyut, açı, opaklık ve rengini zamanla değiştirme

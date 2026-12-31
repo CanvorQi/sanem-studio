@@ -144,6 +144,14 @@
   <input id="projectInput" type="file" accept=".sanem" hidden>
 </dialog>
 
+<dialog id="pictureDialog" class="wide" aria-labelledby="pictureTitle">
+  <div class="dialog-head"><h2 id="pictureTitle">Resim seç</h2><button id="pictureFile" class="primary">Bilgisayardan seç</button></div>
+  <div id="pictureList" class="picture-list"></div>
+  <p class="hint" id="pictureHint">Bu projede henüz resim yok.</p>
+  <div class="actions"><button id="pictureClose">Vazgeç</button></div>
+  <input id="pictureInput" type="file" accept="image/*" hidden>
+</dialog>
+
 <dialog id="exportDialog">
   <form method="dialog" id="exportForm">
     <h2>Dışa aktar</h2>
