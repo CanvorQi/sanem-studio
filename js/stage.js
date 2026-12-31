@@ -1,6 +1,7 @@
 // Preview sizing and direct manipulation of overlays on the canvas.
 import { S, on, clamp, findClip, select, touch, commit } from './state.js';
 import { canvas, boxes, pause, ASPECTS } from './engine.js';
+import { poseNow, setPose } from './keys.js';
 
 const $ = (id) => document.getElementById(id);
 const viewport = $('viewport');
@@ -56,10 +57,11 @@ viewport.addEventListener('pointerdown', (e) => {
   }
   pause();
   const c = findClip(S.sel);
-  const cx = c.x * canvas.width;
-  const cy = c.y * canvas.height;
+  const orig = poseNow(c);
+  const cx = orig.x * canvas.width;
+  const cy = orig.y * canvas.height;
   drag = {
-    mode: handle || 'move', c, p, cx, cy, orig: { x: c.x, y: c.y, scale: c.scale },
+    mode: handle || 'move', c, p, cx, cy, orig,
     dist: Math.max(1, Math.hypot(p.x - cx, p.y - cy)),
   };
   viewport.setPointerCapture(e.pointerId);
@@ -71,17 +73,20 @@ viewport.addEventListener('pointermove', (e) => {
   const p = pointIn(e);
   if (mode === 'move') {
     const snap = (v) => (Math.abs(v - 0.5) < 0.012 ? 0.5 : v);
-    c.x = snap(clamp(orig.x + (p.x - from.x) / canvas.width, -0.2, 1.2));
-    c.y = snap(clamp(orig.y + (p.y - from.y) / canvas.height, -0.2, 1.2));
-    $('guideX').hidden = c.x !== 0.5;
-    $('guideY').hidden = c.y !== 0.5;
+    const x = snap(clamp(orig.x + (p.x - from.x) / canvas.width, -0.2, 1.2));
+    const y = snap(clamp(orig.y + (p.y - from.y) / canvas.height, -0.2, 1.2));
+    if (!drag.moved && Math.hypot(p.x - from.x, p.y - from.y) * ratio() < 3) return; // a click must not leave a keyframe
+    drag.moved = true;
+    setPose(c, { x, y });
+    $('guideX').hidden = x !== 0.5;
+    $('guideY').hidden = y !== 0.5;
   } else if (mode === 'scale') {
-    c.scale = clamp((orig.scale * Math.hypot(p.x - cx, p.y - cy)) / dist, 0.05, 8);
+    setPose(c, { scale: clamp((orig.scale * Math.hypot(p.x - cx, p.y - cy)) / dist, 0.05, 8) });
   } else {
     let deg = Math.round((Math.atan2(p.y - cy, p.x - cx) * 180) / Math.PI + 90);
     if (deg > 180) deg -= 360;
     const near = Math.round(deg / 45) * 45;
-    c.rot = Math.abs(deg - near) < 4 ? near : deg;
+    setPose(c, { rot: Math.abs(deg - near) < 4 ? near : deg });
   }
   touch();
 });

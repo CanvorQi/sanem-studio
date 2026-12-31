@@ -39,8 +39,12 @@
       <option value="21:9">21:9 Sinema</option>
     </select>
   </label>
+  <div class="mode" role="group" aria-label="Çalışma modu">
+    <button id="modeVideo" aria-pressed="true">Video</button><button id="modeAnim" aria-pressed="false">Animasyon</button>
+  </div>
   <button id="projectsBtn">Projelerim</button>
   <button id="saveBtn" title="Kaydet (Ctrl+S)">Kaydet</button>
+  <button id="toVideoBtn" class="anim-only">Videoya ekle</button>
   <button id="exportBtn" class="primary">Dışa aktar</button>
 </header>
 
@@ -50,6 +54,8 @@
       <button role="tab" data-tab="media" aria-selected="true">Medya</button>
       <button role="tab" data-tab="text" aria-selected="false">Yazı</button>
       <button role="tab" data-tab="trans" aria-selected="false">Geçiş</button>
+      <button role="tab" data-tab="shape" aria-selected="false">Şekil</button>
+      <button role="tab" data-tab="anim" aria-selected="false">Animasyon</button>
     </div>
     <div class="tab" data-pane="media">
       <button id="importBtn" class="import">Dosya ekle</button>
@@ -64,6 +70,17 @@
       <p class="hint" id="transHint"></p>
       <div id="transList" class="trans-list"></div>
       <button id="transAll">Tüm kesimlere uygula</button>
+    </div>
+    <div class="tab" data-pane="shape" hidden>
+      <div id="shapeList" class="trans-list"></div>
+      <h3>Efektler</h3>
+      <div id="effectList" class="trans-list"></div>
+    </div>
+    <div class="tab" data-pane="anim" hidden>
+      <button id="animNew" class="import">Boş animasyon</button>
+      <div id="animList" class="media-list"></div>
+      <h3>Şablonlar</h3>
+      <div id="templateList" class="template-list"></div>
     </div>
   </section>
 
@@ -103,6 +120,7 @@
     <div id="tlContent" class="tl-content">
       <div class="row ruler"><div class="head"></div><div id="rulerLane" class="lane"><canvas id="ruler"></canvas></div></div>
       <div id="rows"></div>
+      <div id="animEnd" class="anim-end" hidden></div>
       <div id="playhead" class="playhead"></div>
       <div id="marker" class="marker" hidden></div>
     </div>
@@ -129,13 +147,16 @@
 <dialog id="exportDialog">
   <form method="dialog" id="exportForm">
     <h2>Dışa aktar</h2>
+    <label id="exportFormatRow" hidden>Biçim
+      <select name="format" id="exportFormat"><option value="png">Saydam PNG dizisi (zip)</option><option value="mp4">MP4 video</option></select>
+    </label>
     <label>Çözünürlük
       <select name="short"><option value="720">720p</option><option value="1080" selected>1080p</option><option value="1440">1440p</option></select>
     </label>
     <label>Kare hızı
       <select name="fps"><option value="30">30 fps</option><option value="60" selected>60 fps</option></select>
     </label>
-    <label>Kalite
+    <label id="exportQualityRow">Kalite
       <select name="quality"><option value="0.6">Küçük dosya</option><option value="1" selected>Yüksek</option><option value="1.6">En yüksek</option></select>
     </label>
     <p class="hint" id="exportInfo"></p>
@@ -146,7 +167,7 @@
 <div id="progress" class="progress" hidden>
   <strong id="progressText">Kaydediliyor</strong>
   <progress id="progressBar" max="1" value="0"></progress>
-  <span>Bu sekmeyi açık ve önde tut. Başka sekmeye geçersen kayıt bekler.</span>
+  <span id="progressHint"></span>
   <button id="progressCancel">İptal et</button>
 </div>
 

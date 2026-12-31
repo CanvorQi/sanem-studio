@@ -1,10 +1,13 @@
 // Timeline view: rows, clips, ruler, dragging, trimming and snapping.
 import {
   S, media, on, clamp, layout, allItems, duration, clipLen, isStill, srcDuration, findClip, listOf,
-  select, touch, commit, settleLane, laneCount, MIN_LEN,
+  select, touch, commit, settleLane, laneCount, activeAnim, findAnim, MIN_LEN,
 } from './state.js';
 import { seek, pause } from './engine.js';
 import { PEAKS_PER_SEC } from './media.js';
+import { SHAPES } from './shapes.js';
+import { EFFECTS } from './particles.js';
+import { visibleKeys, moveKey } from './keys.js';
 
 const $ = (id) => document.getElementById(id);
 const tl = $('tl');
@@ -74,6 +77,12 @@ function paintClip(canvas, c, width, height) {
   }
 }
 
+const labelOf = (c) =>
+  c.type === 'text' ? c.text.replace(/\n/g, ' ')
+    : c.type === 'shape' ? SHAPES[c.shape].name
+      : c.type === 'particles' ? EFFECTS[c.effect].name
+        : (c.type === 'anim' ? findAnim(c.animId) : media.get(c.mediaId))?.name || '';
+
 function clipNode({ clip: c, start, end, kind }) {
   let n = nodes.get(c.id);
   if (!n) {
@@ -89,13 +98,22 @@ function clipNode({ clip: c, start, end, kind }) {
   if (S.sel?.id === c.id && S.sel.kind === kind) n.el.classList.add('sel');
   n.el.style.left = `${start * S.zoom}px`;
   n.el.style.width = `${width}px`;
-  const label = c.type === 'text' ? c.text.replace(/\n/g, ' ') : media.get(c.mediaId)?.name || '';
+  const label = labelOf(c);
   cap.textContent = c.speed !== 1 ? `${label} · ${c.speed}x` : label;
   const sig = [c.in, c.out, width, c.volume, c.muted, c.fadeIn, c.fadeOut, mediaVersion].join();
   if (n.sig !== sig) {
     n.sig = sig;
     paintClip(canvas, c, width, kind === 'main' ? 66 : 38);
   }
+  n.el.querySelectorAll('.key').forEach((k) => k.remove());
+  n.el.append(...visibleKeys(c).map((k) => {
+    const d = el('b', 'key');
+    d.dataset.i = c.keys.indexOf(k);
+    d.title = 'Hareket noktası: sürükle ya da Delete ile sil';
+    d.style.left = `${clamp(k.t * S.zoom, 6, Math.max(6, width - 6))}px`;
+    if (S.sel?.id === c.id && S.sel.key === k.t) d.classList.add('sel');
+    return d;
+  }));
   return n.el;
 }
 
@@ -127,11 +145,14 @@ export function renderTimeline() {
   const items = allItems();
   const of = (kind, lane) => items.filter((i) => i.kind === kind && i.clip.lane === lane);
   const out = [];
+  const anim = activeAnim();
   for (let i = laneCount('overlay') - 1; i >= 0; i--) {
-    out.push(row('overlay', i, 'Katman', of('overlay', i), 'Yazı ve görseller buraya gelir'));
+    out.push(row('overlay', i, 'Katman', of('overlay', i), anim ? 'Yazı, şekil ve görseller buraya gelir' : 'Yazı ve görseller buraya gelir'));
   }
-  out.push(row('main', 0, 'Video', items.filter((i) => i.kind === 'main'), 'Oyun videonu buraya sürükle'));
-  for (let i = 0; i < laneCount('audio'); i++) {
+  $('animEnd').hidden = !anim;
+  if (anim) $('animEnd').style.left = `${HEAD + anim.dur * S.zoom}px`;
+  if (!anim) out.push(row('main', 0, 'Video', items.filter((i) => i.kind === 'main'), 'Oyun videonu buraya sürükle'));
+  for (let i = 0; !anim && i < laneCount('audio'); i++) {
     out.push(row('audio', i, 'Ses', of('audio', i), 'Müzik ve ses efektleri buraya gelir'));
   }
   rows.replaceChildren(...out);
@@ -205,7 +226,7 @@ tl.addEventListener('wheel', (e) => {
 /* ---------- gestures ---------- */
 
 function snapper(ignoreId) {
-  const points = [0, S.time];
+  const points = [0, S.time, ...(S.animId ? [duration()] : [])];
   for (const i of allItems()) if (i.clip.id !== ignoreId) points.push(i.start, i.end);
   return (t) => {
     const best = points.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a));
@@ -252,6 +273,7 @@ function trim(d, dt) {
   if (kind !== 'main') move = Math.max(move, -orig.start);
   if (still) c.out = orig.out - move; else c.in = orig.in + move * speed;
   if (kind !== 'main') c.start = orig.start + move;
+  if (orig.keys) c.keys = orig.keys.map((k) => ({ ...k, t: k.t - move }));
 }
 
 content.addEventListener('pointerdown', (e) => {
@@ -271,7 +293,18 @@ content.addEventListener('pointerdown', (e) => {
     return;
   }
   const { id, kind } = clipEl.dataset;
+  const keyEl = e.target.closest('.key');
   select(kind, id);
+  if (keyEl) {
+    const clip = findClip(S.sel);
+    const key = clip.keys[keyEl.dataset.i];
+    pause();
+    select(kind, id, key.t);
+    seek(clip.start + key.t);
+    drag = { mode: 'key', kind, clip, key, from: key.t, x: e.clientX + tl.scrollLeft, y: e.clientY, moved: false };
+    content.setPointerCapture(e.pointerId);
+    return;
+  }
   const clip = findClip(S.sel);
   const grip = e.target.closest('.grip');
   drag = {
@@ -292,6 +325,13 @@ content.addEventListener('pointermove', (e) => {
   if (!drag.moved) pause();
   drag.moved = true;
   const { clip: c, orig, kind } = drag;
+  if (drag.mode === 'key') {
+    moveKey(c, drag.key, drag.from + dx / S.zoom);
+    S.sel.key = drag.key.t;
+    seek(c.start + drag.key.t);
+    touch();
+    return;
+  }
   if (drag.mode === 'reorder') {
     drag.dx = dx;
     drag.index = insertIndex(timeAt(e.clientX), c.id);

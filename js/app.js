@@ -2,17 +2,20 @@
 import {
   S, media, on, emit, blankProject, makeMain, makeOverlay, makeText, makeAudio, allItems, duration, findClip,
   select, touch, commit, resetHistory, timeTravel, canUndo, canRedo, dropOrphans, settleLane,
-  splitAt, removeSelected, duplicateSelected,
+  splitAt, removeSelected, duplicateSelected, addOverlay, allClips, activeAnim, upgrade,
 } from './state.js';
 import * as db from './db.js';
-import { importFiles, removeMedia, hydrate, adoptMedia, resumeAnalysis, pendingStores } from './media.js';
+import { importFiles, removeMedia, hydrate, adoptMedia, resumeAnalysis, analysisDone, pendingStores } from './media.js';
 import * as engine from './engine.js';
 import { TRANSITIONS } from './effects.js';
 import { renderTimeline, timeAt, insertIndex, showMarker, setZoom, fitZoom } from './timeline.js';
 import { fitStage } from './stage.js';
-import { renderInspector } from './inspector.js';
+import { renderInspector, toggleKey } from './inspector.js';
+import { removeKey } from './keys.js';
+import { followsMusic } from './beat.js';
 import { packProject, unpackProject } from './projectfile.js';
-import { exportVideo, pickFormat } from './export.js';
+import { exportVideo, exportFrames, pickFormat } from './export.js';
+import './anim.js';
 
 const $ = (id) => document.getElementById(id);
 const PREVIEW = 720;
@@ -23,6 +26,7 @@ export function toast(text, ms = 4500) {
   $('toasts').append(n);
   setTimeout(() => n.remove(), ms);
 }
+on('toast', (text) => toast(text));
 function download(blob, name) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -51,11 +55,15 @@ function mediaItem(m) {
   if (m.thumbs?.length) pic.style.backgroundImage = `url(${m.thumbs[Math.floor(m.thumbs.length / 3)]})`;
   else pic.textContent = clock(m.duration).slice(0, 5);
   if (m.kind === 'audio') btns.querySelector('[data-add=overlay]').remove();
+  if (S.animId) {
+    btns.querySelector('[data-add=main]').remove();
+    Object.assign(btns.querySelector('[data-add=overlay]'), { textContent: 'Ekle', title: '' });
+  }
   btns.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.add) addToTimeline(m, m.kind === 'audio' ? 'audio' : b.dataset.add);
-    else if (allItems().some((i) => i.clip.mediaId === m.id)) toast('Bu dosya çizelgede kullanılıyor. Önce kliplerini sil.');
+    else if (allClips().some((c) => c.mediaId === m.id)) toast('Bu dosya çizelgede ya da bir animasyonda kullanılıyor. Önce kliplerini sil.');
     else removeMedia(m.id);
   });
   n.addEventListener('dragstart', (e) => {
@@ -65,10 +73,13 @@ function mediaItem(m) {
   return n;
 }
 function renderLibrary() {
-  const items = [...media.values()].map(mediaItem);
+  // Animations hold only stills.
+  const items = [...media.values()].filter((m) => !S.animId || m.kind === 'image').map(mediaItem);
   if (!items.length) {
     items.push(Object.assign(document.createElement('p'), {
-      className: 'hint', textContent: 'Video, görsel ve ses dosyalarını buraya bırakabilirsin. Dosyalar bilgisayarından çıkmaz.',
+      className: 'hint', textContent: S.animId
+        ? 'Animasyonda kullanmak için görsel ekle. Saydam PNG en iyi sonucu verir.'
+        : 'Video, görsel ve ses dosyalarını buraya bırakabilirsin. Dosyalar bilgisayarından çıkmaz.',
     }));
   }
   $('mediaList').replaceChildren(...items);
@@ -76,6 +87,11 @@ function renderLibrary() {
 
 function addToTimeline(m, kind, { time = S.time, index = null } = {}) {
   const p = S.project;
+  if (S.animId) {
+    if (m.kind === 'image') addOverlay(makeOverlay(m, time));
+    else toast('Animasyona yalnızca görsel eklenebilir. Video ve sesi video modunda ekle.');
+    return;
+  }
   let clip;
   if (kind === 'main') {
     if (!p.main.length && m.h > m.w) setAspect('9:16');
@@ -116,6 +132,8 @@ const TEXTS = [
   ['Altyazı', { text: 'Altyazı', size: 60, y: 0.88, box: true, shadow: false }],
   ['Vurgu', { text: 'EFSANE!', font: 'Arial Black', size: 130, color: '#ffd23f', stroke: 14, rot: -6, animIn: 'pop', loop: 'pulse' }],
   ['Daktilo', { text: 'Bir zamanlar...', font: 'Courier New', size: 80, animIn: 'type', animInDur: 1.5, out: 4 }],
+  ['Harf harf', { text: 'HARF HARF', font: 'Arial Black', size: 130, bold: false, split: 'letter', animIn: 'pop', animInDur: 1.2, animOut: 'up', animOutDur: 0.8, out: 4 }],
+  ['Dalga', { text: 'DALGALI YAZI', size: 120, color: '#7fd4ff', split: 'letter', animIn: 'fade', animInDur: 1, loop: 'float', out: 4 }],
   ['Kanal adı', { text: '@kanal', size: 46, x: 0.88, y: 0.07, opacity: 0.8, out: 10 }],
 ];
 $('textList').append(...TEXTS.map(([name, preset]) => {
@@ -124,11 +142,8 @@ $('textList').append(...TEXTS.map(([name, preset]) => {
   b.style.color = preset.color || '#fff';
   b.onclick = () => {
     const c = makeText(S.time, preset);
-    S.project.overlays.push(c);
-    settleLane('overlay', c);
-    select('overlay', c.id);
-    commit();
-    engine.seek(S.time + c.animInDur); // land after the entrance so the text is visible
+    addOverlay(c);
+    engine.seek(c.start + c.animInDur); // land after the entrance so the text is visible
   };
   return b;
 }));
@@ -216,7 +231,18 @@ const actions = {
   redo: () => timeTravel(1),
   split: () => { if (!splitAt(S.time)) toast('Bölmek için çizgiyi bir klibin üzerine getir.'); },
   copy: duplicateSelected,
-  delete: removeSelected,
+  delete: () => {
+    const c = findClip(S.sel);
+    const key = c?.keys?.find((k) => k.t === S.sel.key);
+    if (!key) { removeSelected(); return; }
+    removeKey(c, key);
+    select(S.sel.kind, c.id);
+    commit();
+  },
+  key: () => {
+    if (S.sel?.kind === 'overlay') toggleKey(findClip(S.sel));
+    else toast('Hareket noktası için önce bir katman seç.');
+  },
   start: () => engine.seek(0),
   play: () => (S.playing ? engine.pause() : engine.play()),
   fit: fitZoom,
@@ -233,7 +259,7 @@ function updateTools() {
   set('delete', S.sel);
   set('split', duration() > 0);
   set('play', duration() > 0);
-  $('exportBtn').disabled = !duration();
+  $('exportBtn').disabled = !allItems().length;
 }
 
 document.addEventListener('keydown', (e) => {
@@ -254,6 +280,7 @@ document.addEventListener('keydown', (e) => {
   else if (ctrl || e.altKey) return;
   else if (e.key === ' ' && !e.target.matches('button, summary, input')) run(actions.play);
   else if (key === 's') run(actions.split);
+  else if (key === 'k') run(actions.key);
   else if (key === 'delete' || key === 'backspace') run(actions.delete);
   else if (key === 'home') run(actions.start);
   else if (key === 'end') run(() => engine.seek(duration()));
@@ -374,7 +401,9 @@ async function switchTo(project, load) {
   engine.dropAllPlayers();
   for (const m of media.values()) URL.revokeObjectURL(m.url);
   media.clear();
+  S.animId = null;
   S.project = project;
+  upgrade(project);
   S.time = 0;
   select(null);
   try {
@@ -386,6 +415,7 @@ async function switchTo(project, load) {
     $('projectName').value = S.project.name;
     applyFrame();
     emit('media');
+    emit('mode');
     touch();
     engine.seek(0);
     fitZoom();
@@ -503,35 +533,56 @@ async function openProjectFile(file) {
 
 /* ---------- export ---------- */
 
+function updateExportDialog() {
+  const frames = S.animId && $('exportFormat').value === 'png';
+  $('exportFormatRow').hidden = !S.animId;
+  $('exportQualityRow').hidden = frames;
+  const f = pickFormat();
+  $('exportGo').disabled = !f && !frames;
+  $('exportInfo').textContent = frames
+    ? 'Her kare ayrı bir PNG olur ve zip içinde iner. Zip\'i klasöre çıkar, video programında "görüntü dizisi" (image sequence) olarak seçtiğin kare hızıyla aç.'
+    : S.animId && activeAnim().clear ? 'MP4 saydamlığı taşımaz; saydam yerler siyah olur.' : f
+    ? `${f.ext.toUpperCase()} olarak kaydedilir. Kareler tek tek işlenir; süre bilgisayarın hızına bağlıdır.`
+    : 'Bu tarayıcı video kaydını desteklemiyor. Chrome veya Edge kullan.';
+}
+$('exportFormat').onchange = updateExportDialog;
 $('exportBtn').onclick = () => {
   engine.pause();
-  const f = pickFormat();
-  $('exportGo').disabled = !f;
-  $('exportInfo').textContent = f
-    ? `${f.ext.toUpperCase()} olarak kaydedilir. Kayıt gerçek zamanlıdır, yaklaşık ${clock(duration()).slice(0, 5)} sürer.`
-    : 'Bu tarayıcı video kaydını desteklemiyor. Chrome veya Edge kullan.';
+  updateExportDialog();
   $('exportDialog').showModal();
 };
 $('exportForm').onsubmit = async (e) => {
   if (e.submitter?.value !== 'go') return;
   const data = new FormData(e.target);
   const opts = { short: +data.get('short'), fps: +data.get('fps'), quality: +data.get('quality') };
+  const anim = activeAnim();
+  const frames = anim && data.get('format') === 'png';
   const abort = new AbortController();
   $('progressCancel').onclick = () => abort.abort();
   $('progress').hidden = false;
+  $('progressHint').textContent = 'Bu sekmeyi kapatma.';
   document.body.classList.add('exporting');
   const wake = await navigator.wakeLock?.request('screen').catch(() => null);
   try {
-    const res = await exportVideo(opts, {
+    const hooks = {
       signal: abort.signal,
+      onRealtime() {
+        $('progressHint').textContent = 'Gerçek zamanlı kaydediliyor. Bu sekmeyi açık ve önde tut; başka sekmeye geçersen kayıt bekler.';
+      },
       onProgress(p) {
         $('progressBar').value = p;
         $('progressText').textContent = `Kaydediliyor %${Math.floor(p * 100)}`;
       },
-    });
+    };
+    if (allClips().some((c) => followsMusic(c) || c.motion === 'beat')) {
+      $('progressText').textContent = 'Müzik çözümleniyor';
+      await analysisDone();
+    }
+    const zip = frames && await exportFrames(anim, opts, hooks);
+    const res = frames ? zip && { blob: zip, ext: 'zip' } : await exportVideo(opts, hooks);
     if (res) {
-      download(res.blob, `${S.project.name.replace(/[\\/:*?"<>|]/g, '_')}.${res.ext}`);
-      toast(`Video indirildi (${(res.blob.size / 1e6).toFixed(1)} MB)`);
+      download(res.blob, `${(anim ?? S.project).name.replace(/[\\/:*?"<>|]/g, '_')}.${res.ext}`);
+      toast(`${frames ? 'PNG dizisi' : 'Video'} indirildi (${(res.blob.size / 1e6).toFixed(1)} MB)`);
     }
   } catch (err) {
     console.error(err);
@@ -565,6 +616,11 @@ on('select', () => {
   renderTransTab();
 });
 on('media', renderLibrary);
+on('mode', () => {
+  renderLibrary();
+  document.querySelector('[data-tab=trans]').hidden = !!S.animId;
+  showTab(S.animId ? 'anim' : 'media');
+});
 on('play', () => {
   $('playIcon').setAttribute('href', S.playing ? '#i-pause' : '#i-play');
   document.querySelector('[data-act=play]').setAttribute('aria-label', S.playing ? 'Duraklat' : 'Oynat');

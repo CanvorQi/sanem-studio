@@ -1,6 +1,7 @@
 // Importing files: metadata, thumbnails and waveform peaks.
 import { S, uid, media, emit } from './state.js';
 import * as db from './db.js';
+import { findBeats } from './beat.js';
 
 export const PEAKS_PER_SEC = 50;
 const THUMB_H = 54;
@@ -69,7 +70,7 @@ async function store(m) {
 /** Store then analyse; resolves to the name if the file did not fit, else null. */
 async function keep(m, el) {
   const failed = await store(m).then(() => null, () => m.name);
-  await analyse(m, el).catch((e) => console.warn('analyse', m.name, e));
+  await track(analyse(m, el)).catch((e) => console.warn('analyse', m.name, e));
   return failed;
 }
 
@@ -80,12 +81,26 @@ export async function adoptMedia(list) {
 }
 const reopen = (m) => (m.kind === 'image' ? null : openTimed(m).catch(() => null));
 
-/** Finish thumbnails and waveforms that were interrupted by closing the page. */
-export async function resumeAnalysis() {
+/** Finish what was interrupted by closing the page, and find the beats of files added by older versions. */
+export const resumeAnalysis = () => track((async () => {
   for (const m of [...media.values()]) {
     if (!m.analysed) await analyse(m, await reopen(m)).catch(() => {});
+    else if (m.peaks && !m.beats) {
+      await makePeaks(m).catch(() => {});
+      emit('media');
+      if (!m.removed) await db.saveDerived(m).catch(() => {});
+    }
   }
+})());
+
+const running = new Set();
+function track(p) {
+  running.add(p);
+  p.catch(() => {}).then(() => running.delete(p));
+  return p;
 }
+/** Resolves when the files present now have been analysed. */
+export const analysisDone = () => Promise.allSettled([...running]);
 
 /** Attach the runtime-only fields (object URL, decoded image) to a stored record. */
 export async function hydrate(m) {
@@ -135,6 +150,9 @@ async function makePeaks(m) {
     peaks[i] = Math.min(255, max * 255);
   }
   m.peaks = peaks;
+  const mono = data[0];
+  for (const ch of data.slice(1)) for (let i = 0; i < mono.length; i++) mono[i] += ch[i];
+  m.beats = findBeats(mono, rate);
 }
 
 /** Thumbnails and waveform arrive later; the clip is usable straight away. */

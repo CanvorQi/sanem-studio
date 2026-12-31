@@ -11,6 +11,7 @@
   --title: #b04e72;
   --image: #2b8577;
   --audio: #587f38;
+  --anim: #7a5bb0;
   --danger: #ff7a6b;
   --head: 76px;
   color-scheme: dark;
@@ -53,13 +54,17 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .save { color: var(--dim); white-space: nowrap; }
 .aspect { display: flex; align-items: center; gap: 6px; color: var(--dim); }
 .aspect select { color: var(--text); }
+.mode { display: flex; background: var(--bg); border-radius: 7px; padding: 2px; }
+.mode button { min-height: 26px; background: none; color: var(--dim); }
+.mode button[aria-pressed=true] { background: var(--raised); color: var(--text); }
+body:not(.anim-mode) .anim-only { display: none; }
 
 .work { display: grid; grid-template-columns: 270px minmax(0, 1fr) 290px; min-height: 0; }
 .panel { background: var(--panel); min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .library { border-right: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
 .inspector { border-left: 1px solid var(--line); padding: 0 14px 16px; }
 .tabs { display: flex; border-bottom: 1px solid var(--line); flex: none; }
-.tabs button { flex: 1; background: none; border: 0; border-radius: 0; min-height: 38px; color: var(--dim); border-bottom: 2px solid transparent; }
+.tabs button { flex: 1 1 auto; padding: 0 6px; background: none; border: 0; border-radius: 0; min-height: 38px; color: var(--dim); border-bottom: 2px solid transparent; }
 .tabs button[aria-selected=true] { color: var(--text); border-bottom-color: var(--accent); }
 .tab { padding: 12px; overflow-y: auto; flex: 1; scrollbar-width: thin; }
 .import { width: 100%; min-height: 40px; margin-bottom: 12px; border: 1px dashed #57616b; background: none; }
@@ -80,8 +85,19 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .trans-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
 .trans-list button { flex-direction: column; gap: 4px; padding: 5px; font-size: 12px; min-width: 0; }
 .trans-list button[aria-pressed=true] { border-color: var(--accent); }
+#effectList button { white-space: normal; }
+#effectList canvas { background: #0d0f11; }
 .trans-list canvas { width: 100%; aspect-ratio: 16 / 9; border-radius: 4px; display: block; }
 #transAll { width: 100%; }
+.item.anim { cursor: default; }
+.item.anim .pic { position: relative; overflow: hidden; background: #2d3238; }
+.item.anim .pic canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.item.anim.open { outline: 1px solid var(--accent); }
+.tab h3 { font-size: 13px; font-weight: 600; margin: 18px 0 8px; }
+.template-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.template-list button { flex-direction: column; gap: 4px; padding: 5px; font-size: 12px; min-width: 0; }
+.template-list canvas { width: 100%; aspect-ratio: 16 / 9; border-radius: 4px; background: #0d0f11; }
+.edit-anim { width: 100%; margin-bottom: 10px; }
 
 .stage { min-width: 0; min-height: 0; display: grid; place-items: center; overflow: hidden; padding: 14px; background: #0d0f11; }
 .viewport { position: relative; touch-action: none; }
@@ -130,6 +146,8 @@ kbd { font: inherit; color: var(--text); background: var(--raised); border-radiu
 #ruler { position: absolute; top: 0; height: 26px; }
 .clip { position: absolute; top: 3px; bottom: 3px; border-radius: 6px; overflow: hidden; cursor: grab; user-select: none; touch-action: none; background: var(--video); }
 .clip.text { background: var(--title); } .clip.image { background: var(--image); } .clip.audio { background: var(--audio); }
+.clip.shape { background: var(--image); } .clip.anim { background: var(--anim); } .clip.particles { background: #a8662c; }
+.anim-end { position: absolute; top: 26px; bottom: 0; right: 0; background: rgba(0, 0, 0, .45); border-left: 1px dashed var(--dim); z-index: 3; pointer-events: none; }
 .clip canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .clip .cap { position: absolute; left: 9px; top: 2px; max-width: calc(100% - 18px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; padding: 0 5px; border-radius: 4px; background: rgba(0, 0, 0, .55); }
 .clip.sel { outline: 2px solid var(--accent); outline-offset: -1px; z-index: 2; }
@@ -137,6 +155,10 @@ kbd { font: inherit; color: var(--text); background: var(--raised); border-radiu
 .clip .grip { position: absolute; top: 0; bottom: 0; width: 9px; cursor: ew-resize; background: rgba(255, 255, 255, .16); }
 .clip .grip.l { left: 0; } .clip .grip.r { right: 0; }
 .clip.sel .grip { background: var(--accent); }
+.clip .key { position: absolute; bottom: 4px; width: 11px; height: 11px; margin-left: -5.5px; rotate: 45deg; background: #fff; border: 1.5px solid #15181b; border-radius: 2px; cursor: ew-resize; z-index: 1; }
+.clip .key.sel { background: var(--accent); outline: 1.5px solid #fff; }
+.keybar { display: grid; grid-template-columns: 34px 1fr 34px; gap: 6px; }
+.keybar button { padding: 0; }
 /* Sits low so the trim grips on both sides of the cut stay reachable above it. */
 .joint { position: absolute; bottom: 4px; width: 22px; height: 20px; min-height: 0; padding: 0; translate: -50% 0; z-index: 3; border-radius: 5px; background: #0d0f11; border: 1px solid #6b7680; font-size: 14px; line-height: 1; }
 .joint.on { background: var(--text); color: var(--bg); }
@@ -175,6 +197,7 @@ body.exporting .top, body.exporting .panel { pointer-events: none; opacity: .4; 
 @media (max-width: 1050px) {
   .work { grid-template-columns: 220px minmax(0, 1fr) 250px; }
   .top h1, .save { display: none; }
+  .tabs button { padding: 0 3px; font-size: 12px; }
 }
 @media (max-width: 760px) {
   html, body { height: auto; }

@@ -1,9 +1,9 @@
 // Network first, cache as the offline fallback: a push to GitHub Pages shows up on the next load.
 const PREFIX = 'sanem-studio-';
-const CACHE = `${PREFIX}v2`;
+const CACHE = `${PREFIX}v7`;
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
-  ...['app', 'db', 'effects', 'engine', 'export', 'inspector', 'media', 'projectfile', 'stage', 'state', 'timeline'].map((f) => `js/${f}.js`),
+  ...['anim', 'app', 'beat', 'db', 'effects', 'engine', 'export', 'inspector', 'keys', 'media', 'mp4', 'particles', 'projectfile', 'render', 'shapes', 'stage', 'state', 'templates', 'timeline', 'zip'].map((f) => `js/${f}.js`),
 ];
 
 self.addEventListener('install', (e) => {

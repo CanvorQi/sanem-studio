@@ -1,9 +1,9 @@
 // Transitions between main clips, and in/out/loop animations for overlays.
 import { clamp } from './state.js';
 
-const ease = (p) => (p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2);
-const easeOut = (p) => 1 - (1 - p) ** 3;
-const backOut = (p) => 1 + 2.7 * (p - 1) ** 3 + 1.7 * (p - 1) ** 2;
+export const ease = (p) => (p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2);
+export const easeOut = (p) => 1 - (1 - p) ** 3;
+export const backOut = (p) => 1 + 2.7 * (p - 1) ** 3 + 1.7 * (p - 1) ** 2;
 
 const alpha = (ctx, a, fn) => {
   ctx.save();
@@ -127,7 +127,8 @@ export const ANIMS = {
   pop: { name: 'Zıpla', set: (p, s) => { s.scale = Math.max(0.001, backOut(p)); } },
   zoom: { name: 'Çarp', set: (p, s) => { s.scale = 1 + 2 * (1 - easeOut(p)); s.alpha = p; } },
   spin: { name: 'Dönerek', set: (p, s) => { s.rot = (easeOut(p) - 1) * Math.PI; s.scale = Math.max(0.001, easeOut(p)); } },
-  type: { name: 'Daktilo (yazı)', set: (p, s) => { s.chars = p; } },
+  type: { name: 'Daktilo (yazı)', only: 'text', set: (p, s) => { s.chars = p; } },
+  draw: { name: 'Çizilerek (şekil)', only: 'shape', set: (p, s) => { s.draw = ease(p); } },
 };
 
 export const LOOPS = {
@@ -138,8 +139,40 @@ export const LOOPS = {
   swing: { name: 'Sallan', set: (t, s) => { s.rot += 0.08 * Math.sin(t * 4); } },
 };
 
-export function overlayState(c, start, end, t) {
+/** How a layer follows the music: `b` is the strength of the beat, `t` the project time. */
+export const REACTS = {
+  none: { name: 'Yok', set() {} },
+  scale: { name: 'Büyü', set: (b, s) => { s.scale *= 1 + 0.35 * b; } },
+  jump: { name: 'Zıpla', set: (b, s) => { s.dy -= 0.08 * b; } },
+  shake: { name: 'Titre', set: (b, s, t) => { s.dx += 0.015 * b * Math.sin(t * 83); s.dy += 0.015 * b * Math.cos(t * 67); s.rot += 0.05 * b * Math.sin(t * 59); } },
+  flash: { name: 'Parla', set: (b, s) => { s.alpha *= clamp(0.2 + 0.8 * b, 0, 1); } },
+};
+
+const LETTER_SPREAD = 0.6; // share of the animation spent on starting the letters one after another
+const LETTER_TRAVEL = 0.4; // letters move less far than a whole title does
+const LETTER_LAG = 0.12; // seconds between neighbours in a continuous animation
+
+/** State of letter or word `i` of `n` when a text is animated piece by piece. */
+export function pieceState(c, start, end, t, i, n) {
   const s = { alpha: 1, dx: 0, dy: 0, scale: 1, rot: 0, chars: 1 };
+  const half = (end - start) / 2;
+  const progress = (time, total) => {
+    const spread = n > 1 ? LETTER_SPREAD : 0;
+    return clamp((time / total - (n > 1 ? (i / (n - 1)) * spread : 0)) / (1 - spread), 0, 1);
+  };
+  const dIn = Math.min(c.animInDur, half);
+  const dOut = Math.min(c.animOutDur, half);
+  if (t < start + dIn) ANIMS[c.animIn].set(progress(t - start, dIn), s);
+  else if (t > end - dOut) ANIMS[c.animOut].set(1 - progress(t - end + dOut, dOut), s);
+  if (!s.chars) s.alpha = 0; // typewriter: a piece is there or not
+  s.dx *= LETTER_TRAVEL;
+  s.dy *= LETTER_TRAVEL;
+  LOOPS[c.loop].set(t - start - i * LETTER_LAG, s);
+  return s;
+}
+
+export function overlayState(c, start, end, t) {
+  const s = { alpha: 1, dx: 0, dy: 0, scale: 1, rot: 0, chars: 1, draw: 1 };
   const half = (end - start) / 2;
   const dIn = Math.min(c.animInDur, half);
   const dOut = Math.min(c.animOutDur, half);

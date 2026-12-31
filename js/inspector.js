@@ -1,6 +1,15 @@
 // Property panel for whatever is selected.
-import { S, media, on, findClip, touch, commit, settleLane, detachAudio, clipLen, isStill } from './state.js';
-import { TRANSITIONS, ANIMS, LOOPS } from './effects.js';
+import {
+  S, media, on, findClip, touch, commit, settleLane, detachAudio, clipLen, isStill, activeAnim, findAnim, fitAnimClips,
+} from './state.js';
+import { TRANSITIONS, ANIMS, LOOPS, REACTS } from './effects.js';
+import { SHAPES } from './shapes.js';
+import { EFFECTS, PALETTES } from './particles.js';
+import { openAnim } from './anim.js';
+import { seek } from './engine.js';
+import {
+  POSE, EASES, hasKeys, localTime, keyAt, keyBefore, visibleKeys, poseNow, setPose, addKey, removeKey, clearKeys,
+} from './keys.js';
 
 const root = document.getElementById('inspector');
 const closed = new Set(['Kadraj kırpma', 'Renk']);
@@ -46,7 +55,7 @@ const FRAME = [
   pick('Yerleşim', 'fit', [['contain', 'Sığdır'], ['cover', 'Doldur'], ['blur', 'Bulanık arka plan']]),
   range('Yakınlık', 'zoom', 0.5, 4, 0.01, fmt.pct),
   range('Yatay', 'panX', -1, 1, 0.01, fmt.pct), range('Dikey', 'panY', -1, 1, 0.01, fmt.pct),
-  pick('Kamera', 'motion', [['none', 'Sabit'], ['in', 'Yavaşça yaklaş'], ['out', 'Yavaşça uzaklaş']]),
+  pick('Kamera', 'motion', [['none', 'Sabit'], ['in', 'Yavaşça yaklaş'], ['out', 'Yavaşça uzaklaş'], ['beat', 'Müzikle vur']]),
   flag('Aynala', 'flip'),
 ];
 const PLACE = [
@@ -54,10 +63,14 @@ const PLACE = [
   range('Boyut', 'scale', 0.05, 4, 0.01, fmt.pct), range('Açı', 'rot', -180, 180, 1, fmt.deg),
   range('Opaklık', 'opacity', 0, 1, 0.01, fmt.pct),
 ];
-const anims = (text) => names(ANIMS).filter(([k]) => text || k !== 'type');
-const animation = (text) => [
-  pick('Giriş', 'animIn', anims(text)), range('Giriş süresi', 'animInDur', 0.1, 3, 0.1, fmt.sec),
-  pick('Çıkış', 'animOut', anims(text)), range('Çıkış süresi', 'animOutDur', 0.1, 3, 0.1, fmt.sec),
+const anims = (type) => names(ANIMS).filter(([k]) => (ANIMS[k].only ?? type) === type);
+const animation = (type) => [
+  ...(type === 'text' ? [{
+    ...pick('Hareket', 'split', [['none', 'Yazının tümü'], ['word', 'Kelime kelime'], ['letter', 'Harf harf']]),
+    after: (c) => { if (c.split !== 'none') c.animInDur = Math.max(1, c.animInDur); renderInspector(); },
+  }] : []),
+  pick('Giriş', 'animIn', anims(type)), range('Giriş süresi', 'animInDur', 0.1, 3, 0.1, fmt.sec),
+  pick('Çıkış', 'animOut', anims(type)), range('Çıkış süresi', 'animOutDur', 0.1, 3, 0.1, fmt.sec),
   pick('Sürekli', 'loop', names(LOOPS)),
 ];
 const TEXT = [
@@ -68,9 +81,51 @@ const TEXT = [
   range('Kontur', 'stroke', 0, 30, 1), colour('Kontur rengi', 'strokeColor'),
   flag('Gölge', 'shadow'), flag('Zemin', 'box'), colour('Zemin rengi', 'boxColor'),
 ];
+const COUNTER = [
+  range('Başlangıç', 'countFrom', 0, 100, 1), range('Bitiş', 'countTo', 0, 100, 1),
+  range('Sayma süresi', 'countDur', 0.2, 20, 0.1, fmt.sec),
+];
+const shapeFields = ({ shape }) => [
+  range(SHAPES[shape].thin ? 'Uzunluk' : 'Genişlik', 'sw', 4, 2600, 2),
+  range(SHAPES[shape].thin ? 'Kalınlık' : 'Yükseklik', 'sh', 4, 2600, 2),
+  ...(shape === 'rect' ? [range('Köşe', 'corner', 0, 50, 1)] : []),
+  flag('Dolgu', 'filled'), colour('Renk', 'color'),
+  range('Kontur', 'stroke', 0, 80, 1), colour('Kontur rengi', 'strokeColor'), flag('Gölge', 'shadow'),
+];
+
+let live = []; // updates for controls whose value depends on the playhead
+
+/** Reads and writes one pose value at the playhead. */
+const posed = (c, key) => Object.defineProperty({}, key, { get: () => poseNow(c)[key], set: (v) => setPose(c, { [key]: v }) });
+
+const reaction = (c) => {
+  const fields = [{ ...pick('Tepki', 'react', names(REACTS)), after: () => renderInspector() }];
+  if (c.react === 'none' && c.shape !== 'bars') return fields;
+  return [
+    ...fields,
+    range('Güç', 'reactPower', 0.1, 2, 0.05, fmt.pct),
+    { ...pick('Kaynak', 'reactTo', [['music', 'Projedeki müzik'], ['tempo', 'Sabit tempo']]), after: () => renderInspector() },
+    range('Tempo', 'bpm', 40, 220, 1, (v) => `${v} BPM`),
+    h('p', {
+      className: 'hint',
+      textContent: c.reactTo === 'music'
+        ? 'Ses satırındaki müziğin bas vuruşlarını izler; satır boşsa videonun sesini. Hiç ses yoksa tempoya uyar.'
+        : 'Müziğin temposunu (BPM) biliyorsan buraya yaz.',
+    }),
+  ];
+};
+const particleFields = (c) => [
+  range('Adet', 'count', 10, 400, 5), range('Boyut', 'size', 4, 80, 1), range('Hız', 'power', 0.2, 3, 0.05, fmt.x),
+  ...(EFFECTS[c.effect].life ? [range('Tekrar', 'repeat', 0, 5, 0.1, (v) => (+v ? fmt.sec(v) : 'Yok'))] : []),
+  range('Dağılım', 'seed', 1, 50, 1),
+  { ...pick('Renkler', 'palette', names(PALETTES)), after: () => renderInspector() },
+  ...(c.palette === 'single' ? [colour('Renk', 'color')] : []),
+];
 
 function control(target, d, after) {
   const { key, type } = d;
+  const moving = 'x' in target && POSE.includes(key);
+  if (moving) target = posed(target, key);
   const label = h('label', { className: 'field' });
   let input;
   if (type === 'select') {
@@ -87,6 +142,12 @@ function control(target, d, after) {
     touch();
   });
   input.addEventListener('change', () => { after?.(); commit(); });
+  if (moving) {
+    live.push(() => {
+      input.value = target[key];
+      if (out) out.textContent = d.f(target[key]);
+    });
+  }
   if (type !== 'textarea') label.append(h('span', { textContent: d.label }));
   label.append(input);
   if (out) label.append(out);
@@ -95,9 +156,51 @@ function control(target, d, after) {
 
 function group(title, target, defs, after) {
   const d = h('details', { open: !closed.has(title) }, h('summary', { textContent: title }),
-    h('div', { className: 'fields' }, ...defs.map((x) => (x instanceof Node ? x : control(target, x, after)))));
+    h('div', { className: 'fields' }, ...defs.map((x) => (x instanceof Node ? x : control(target, x, x.after ? () => x.after(target) : after)))));
   d.addEventListener('toggle', () => (d.open ? closed.delete(title) : closed.add(title)));
   return d;
+}
+
+export function toggleKey(c) {
+  const key = keyAt(c, localTime(c));
+  if (key) removeKey(c, key); else addKey(c);
+  commit();
+}
+
+/** Keyframe buttons; redrawn as the playhead moves. */
+function keyBar(c) {
+  const bar = h('div', { className: 'fields' });
+  const button = (textContent, title, onclick, disabled = false) => h('button', { textContent, title, onclick, disabled });
+  let shown;
+  const draw = () => {
+    const t = localTime(c);
+    const here = keyAt(c, t);
+    const keys = visibleKeys(c);
+    const prev = keys.findLast((k) => k.t < t - 0.02);
+    const next = keys.find((k) => k.t > t + 0.02);
+    const before = keyBefore(c, t);
+    const paced = before && c.keys.at(-1) !== before ? before : null;
+    const state = [here?.t, prev?.t, next?.t, paced?.t, paced?.ease, c.keys?.length].join();
+    if (state === shown) return; // keep focus and open lists while nothing changed
+    shown = state;
+    const go = (k) => () => seek(c.start + k.t);
+    bar.replaceChildren(
+      h('div', { className: 'keybar' },
+        button('◀', 'Önceki nokta', prev && go(prev), !prev),
+        button(here ? '◆ Noktayı sil' : '◇ Nokta ekle', 'K', () => toggleKey(c)),
+        button('▶', 'Sonraki nokta', next && go(next), !next)),
+      ...(paced ? [control(paced, pick('Sonrakine geçiş', 'ease', names(EASES)))] : []),
+      ...(hasKeys(c) ? [button('Tüm noktaları sil', '', () => { clearKeys(c); commit(); })] : []),
+      h('p', {
+        className: 'hint',
+        textContent: hasKeys(c)
+          ? 'Çizgiyi ileri al ve nesneyi oynat; yeni nokta kendiliğinden eklenir.'
+          : 'Nokta ekle, çizgiyi ileri al, sonra nesnenin yerini, boyutunu, açısını, opaklığını ya da rengini değiştir.',
+      }));
+  };
+  draw();
+  live.push(draw);
+  return bar;
 }
 
 /** Stills have no source length, so their duration is edited directly. */
@@ -106,9 +209,24 @@ function lengthField(c, after) {
   return control(proxy, range('Süre', 'len', 0.2, Math.max(20, clipLen(c)), 0.1, fmt.sec), after);
 }
 
+/** Shown in animation mode while no layer is selected. */
+function animPanel(a) {
+  let old = a.dur;
+  const named = { get name() { return a.name; }, set name(v) { a.name = v.trim() || 'Animasyon'; } };
+  return [
+    h('h2', { textContent: 'Animasyon' }),
+    h('div', { className: 'fields' },
+      control(named, { label: 'Ad', key: 'name', type: 'text' }),
+      control(a, range('Süre', 'dur', 0.5, Math.max(20, a.dur), 0.1, fmt.sec), () => { fitAnimClips(a, old); old = a.dur; }),
+      control(a, flag('Saydam arka plan', 'clear'), renderInspector),
+      ...(a.clear ? [] : [control(a, colour('Arka plan', 'bg'))])),
+    h('p', { className: 'hint', textContent: 'Soldan yazı, şekil ya da görsel ekle. Bir katmanın hareketini değiştirmek için onu seç. "Videoya ekle" animasyonu tek bir klip olarak videonun üstüne koyar.' }),
+  ];
+}
+
 function help() {
   const keys = [
-    ['Boşluk', 'Oynat, duraklat'], ['S', 'Çizgiden böl'], ['Delete', 'Seçileni sil'], ['Ctrl+D', 'Çoğalt'],
+    ['Boşluk', 'Oynat, duraklat'], ['S', 'Çizgiden böl'], ['Delete', 'Seçileni sil'], ['Ctrl+D', 'Çoğalt'], ['K', 'Hareket noktası ekle, sil'],
     ['Ctrl+Z', 'Geri al'], ['Ctrl+S', 'Kaydet'], ['← →', 'Bir kare ilerle'], ['Ctrl+tekerlek', 'Çizelgeyi yakınlaştır'],
   ];
   return [
@@ -120,8 +238,13 @@ function help() {
 }
 
 export function renderInspector() {
+  live = [];
   const c = findClip(S.sel);
-  if (!c) { root.replaceChildren(...help()); return; }
+  if (!c) {
+    const a = activeAnim();
+    root.replaceChildren(...(a ? animPanel(a) : help()));
+    return;
+  }
   const { kind } = S.sel;
   const m = media.get(c.mediaId);
   const settle = kind === 'main' ? undefined : () => settleLane(kind, c);
@@ -138,11 +261,26 @@ export function renderInspector() {
       parts.push(h('p', { className: 'hint', textContent: 'Geçiş, komşu kliplerin en fazla yarısını kaplar.' }));
     }
   } else {
-    title(c.type === 'text' ? 'Yazı' : m.name);
-    if (c.type === 'text') parts.push(group('İçerik', c, TEXT));
+    title(c.type === 'text' ? 'Yazı' : c.type === 'shape' ? 'Şekil' : c.type === 'particles' ? 'Efekt' : c.type === 'anim' ? findAnim(c.animId).name : m.name);
+    if (c.type === 'text') {
+      parts.push(group('İçerik', c, TEXT));
+      const toggle = control(c, flag('Sayaç kullan', 'counter'), () => {
+        if (c.counter && !c.text.includes('{n}')) c.text += ' {n}';
+        renderInspector();
+      });
+      parts.push(group('Sayaç', c, c.counter
+        ? [toggle, ...COUNTER, h('p', { className: 'hint', textContent: 'Yazıdaki {n} yerine sayı gelir.' })] : [toggle]));
+    }
+    if (c.type === 'shape') parts.push(group('Şekil', c, [control(c, pick('Şekil', 'shape', names(SHAPES)), () => renderInspector()), ...shapeFields(c)]));
+    if (c.type === 'particles') {
+      parts.push(group('Efekt', c, [control(c, pick('Tür', 'effect', names(EFFECTS)), renderInspector), ...particleFields(c)]));
+    }
+    if (c.type === 'anim') {
+      parts.push(h('button', { className: 'edit-anim', textContent: 'Animasyonu düzenle', onclick: () => openAnim(c.animId) }));
+    }
     if (isStill(c)) parts.push(group('Zaman', c, [lengthField(c, settle)]));
     else parts.push(group('Zaman', c, SPEED, settle));
-    if (!isStill(c)) {
+    if (m && !isStill(c)) {
       const extra = [...SOUND];
       if (kind === 'main') {
         extra.push(h('button', { textContent: 'Sesi videodan ayır', disabled: c.muted, onclick: () => detachAudio(c) }));
@@ -151,12 +289,19 @@ export function renderInspector() {
     }
     if (kind === 'main') parts.push(group('Görüntü', c, FRAME));
     if (kind === 'overlay') {
-      parts.push(group('Konum', c, c.type === 'text' ? PLACE : [...PLACE, range('Köşe', 'radius', 0, 50, 1), flag('Aynala', 'flip')]));
-      parts.push(group('Animasyon', c, animation(c.type === 'text')));
+      parts.push(group('Konum', c, !m ? PLACE : [...PLACE, range('Köşe', 'radius', 0, 50, 1), flag('Aynala', 'flip')]));
+      parts.push(group('Hareket noktaları', c, [keyBar(c)]));
+      parts.push(group('Animasyon', c, animation(c.type)));
+      parts.push(group('Müziğe tepki', c, reaction(c)));
     }
-    if (c.type !== 'text' && kind !== 'audio') parts.push(group('Kadraj kırpma', c, CROP), group('Renk', c, COLOUR));
+    if (m && kind !== 'audio') parts.push(group('Kadraj kırpma', c, CROP), group('Renk', c, COLOUR));
   }
   root.replaceChildren(...parts);
 }
 
 on('select', renderInspector);
+on('mode', renderInspector);
+const refresh = () => { if (!S.playing) live.forEach((f) => f()); };
+on('time', refresh);
+on('change', refresh);
+on('play', refresh);

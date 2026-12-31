@@ -47,7 +47,7 @@ export async function loadMedia(projectId) {
 }
 export const saveMedia = ({ id, projectId, name, kind, duration, w, h, blob }) =>
   run('media', 'readwrite', (s) => s.put({ id, projectId, name, kind, duration, w, h, blob }));
-export const saveDerived = ({ id, thumbs, peaks }) =>
-  run('derived', 'readwrite', (s) => s.put({ id, thumbs, peaks }));
+export const saveDerived = ({ id, thumbs, peaks, beats }) =>
+  run('derived', 'readwrite', (s) => s.put({ id, thumbs, peaks, beats }));
 export const deleteMedia = (id) =>
   Promise.all(['media', 'derived'].map((n) => run(n, 'readwrite', (s) => s.delete(id))));

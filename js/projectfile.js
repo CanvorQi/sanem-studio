@@ -1,5 +1,5 @@
 // Portable .sanem file: magic, uint32 header length, JSON header, then the media files back to back.
-import { uid, blankProject } from './state.js';
+import { uid, blankProject, allClips } from './state.js';
 
 const MAGIC = 'SANEM1\n';
 const KINDS = ['video', 'audio', 'image'];
@@ -36,7 +36,7 @@ export async function unpackProject(file) {
     ids.set(m.id, id);
     return { ...Object.fromEntries(FIELDS.map((f) => [f, m[f]])), id, projectId: project.id, blob };
   });
-  for (const c of [...project.main, ...project.overlays, ...project.audio]) {
+  for (const c of allClips(project)) {
     c.id = uid();
     if (c.mediaId) c.mediaId = ids.get(c.mediaId);
   }

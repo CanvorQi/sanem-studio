@@ -5,7 +5,7 @@ import path from 'node:path';
 import { exec } from 'node:child_process';
 
 // Keep the port fixed: the browser stores the project per address, port included.
-const PORT = 5173;
+const PORT = 5180;
 const URL_ = `http://localhost:${PORT}/`;
 const ROOT = import.meta.dirname;
 const TYPES = {

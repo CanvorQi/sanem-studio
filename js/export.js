@@ -1,6 +1,8 @@
-// Real-time export: record the canvas and the audio mix with MediaRecorder.
+// Export. Frame-exact where WebCodecs allows it, otherwise a real-time recording with MediaRecorder.
 import { S, emit, duration } from './state.js';
 import * as engine from './engine.js';
+import { renderVideo } from './render.js';
+import { ZipWriter } from './zip.js';
 
 const FORMATS = [
   ['video/mp4;codecs=avc1.640033,mp4a.40.2', 'mp4'],
@@ -16,6 +18,7 @@ export const pickFormat = () => {
 };
 
 const BITRATE = { 720: 8e6, 1080: 16e6, 1440: 30e6 };
+const bitrateOf = ({ short, fps, quality }) => BITRATE[short] * quality * (fps > 30 ? 1.4 : 1);
 const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
 
 // Tolerates the encoder changing its settings mid-recording, but fewer players accept it than avc1.
@@ -23,6 +26,14 @@ const RETRY = 'video/mp4;codecs=avc3.640033,mp4a.40.2';
 
 /** Resolves to { blob, ext }, or null if aborted. */
 export async function exportVideo(options, hooks) {
+  try {
+    const blob = await renderVideo({ ...options, bitrate: bitrateOf(options) }, hooks);
+    return blob && { blob, ext: 'mp4' };
+  } catch (e) {
+    if (hooks.signal.aborted) return null;
+    console.warn('export: falling back to real-time recording', e);
+    hooks.onRealtime();
+  }
   const { mime, ext } = pickFormat();
   try {
     return await record(options, hooks, mime, ext);
@@ -34,7 +45,33 @@ export async function exportVideo(options, hooks) {
   }
 }
 
-async function record({ short, fps, quality }, { onProgress, signal }, mime, ext) {
+/** Every frame of an animation as a transparent PNG, zipped. Resolves to a Blob, or null if aborted. */
+export async function exportFrames(anim, { short, fps }, { onProgress, signal }) {
+  engine.pause();
+  S.exporting = true;
+  emit('export');
+  try {
+    const [w, h] = engine.frameSize(short);
+    const canvas = new OffscreenCanvas(w, h);
+    const g = canvas.getContext('2d');
+    const zip = new ZipWriter();
+    const count = Math.max(1, Math.round(anim.dur * fps));
+    for (let n = 0; n < count; n++) {
+      if (signal.aborted) return null;
+      engine.drawAnim(g, anim, w, h, n / fps);
+      await zip.add(`kare_${String(n + 1).padStart(4, '0')}.png`, await canvas.convertToBlob({ type: 'image/png' }));
+      onProgress((n + 1) / count);
+    }
+    return zip.finish();
+  } finally {
+    S.exporting = false;
+    engine.invalidate();
+    emit('export');
+  }
+}
+
+async function record(options, { onProgress, signal }, mime, ext) {
+  const { short, fps } = options;
   engine.pause();
   await engine.ensureAudio();
   S.exporting = true;
@@ -67,7 +104,7 @@ async function record({ short, fps, quality }, { onProgress, signal }, mime, ext
     ]);
     rec = new MediaRecorder(stream, {
       mimeType: mime,
-      videoBitsPerSecond: BITRATE[short] * quality * (fps > 30 ? 1.4 : 1),
+      videoBitsPerSecond: bitrateOf(options),
       audioBitsPerSecond: 192000,
     });
     rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };

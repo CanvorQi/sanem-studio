@@ -6,6 +6,10 @@ Oyun videoları için tarayıcıda çalışan video düzenleyici. Kurulum ve der
 
 - Kırpma, bölme, sıralama, hız, kadraj kırpma, renk ayarı
 - Yazı, görsel ve video katmanları; giriş, çıkış ve sürekli animasyonlar
+- Animasyon modu: yazı, şekil ve görsellerle saydam animasyon, hazır şablonlar, videoya tek klip olarak ekleme, saydam PNG dizisi ya da MP4 çıktısı
+- Müziğe tepki: katmanlar, ses çubukları ve kamera müziğin vuruşlarını izler
+- Harf harf ya da kelime kelime yazı animasyonu, konfeti ve kıvılcım efektleri
+- Hareket noktaları (anahtar kareler): katmanların konum, boyut, açı, opaklık ve rengini zamanla değiştirme
 - Klipler arasında 12 animasyonlu geçiş
 - Çok kanallı ses: düzey, yavaş giriş/çıkış, bas/tiz, hız, sesi videodan ayırma
 - 16:9, 9:16, 1:1, 4:5 ve 21:9 kadraj
@@ -24,5 +28,5 @@ Windows'ta `baslat.bat` dosyasına çift tıkla (Node.js gerekir). `index.html` 
 ## Notlar
 
 - Chrome veya Edge önerilir. Diğer tarayıcılarda çıktı MP4 yerine WebM olabilir.
-- Dışa aktarma gerçek zamanlıdır: 5 dakikalık video yaklaşık 5 dakikada kaydedilir. Sekme önde kalmalıdır.
+- Dışa aktarma kareleri tek tek işler, kare hızı sabittir. Tarayıcı bunu desteklemezse gerçek zamanlı kayda geçer; o durumda sekme önde kalmalıdır.
 - Yeni bir JS veya CSS dosyası eklersen `sw.js` içindeki `SHELL` listesine de ekle.
